@@ -24,6 +24,36 @@ fn with_mut_keeps_changes_on_error() {
 }
 
 #[test]
+#[cfg(panic = "unwind")]
+fn with_mut_keeps_changes_on_unwind() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    let original = CowBytes::from(vec![1u8, 2, 3]);
+    let mut bytes = original.clone();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        bytes.with_mut(|bytes| {
+            bytes[0] = 9;
+            panic!("interrupted");
+        });
+    }));
+    assert!(result.is_err());
+    assert_eq!(bytes, [9u8, 2, 3]);
+    assert_eq!(original, [1u8, 2, 3]);
+}
+
+#[test]
+fn with_mut_preserves_an_unshared_slice_offset() {
+    let mut bytes = CowBytes::from(vec![1u8, 2, 3, 4]).slice(1..3);
+    let ptr = bytes.as_ptr();
+    bytes.with_mut(|slice| {
+        assert_eq!(slice.as_ptr(), ptr);
+        slice[1] = 9;
+    });
+    assert_eq!(bytes.as_ptr(), ptr);
+    assert_eq!(bytes, [2u8, 9]);
+}
+
+#[test]
 fn into_vec_reuses_an_unshared_buffer() {
     // The allocation is handed back rather than copied when it is not shared.
     let bytes = vec![1u8, 2, 3, 4];

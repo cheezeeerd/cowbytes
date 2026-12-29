@@ -64,7 +64,7 @@ use alloc::vec::Vec;
 use core::borrow::Borrow;
 use core::ops::{Deref, RangeBounds};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 
 /// Like [`Cow<[u8]>`](alloc::borrow::Cow), but with reference-counted [`Bytes`] instead of an owned [`Vec<u8>`].
 ///
@@ -224,6 +224,7 @@ impl CowBytes<'_> {
     /// [`Bytes`] offers no in-place mutable access, so this takes a closure rather than returning
     /// a mutable reference. The bytes are left as `f` mutated them whatever it returns, so a
     /// fallible `f` may return a [`Result`] without losing its changes.
+    /// If `f` panics and unwinds, changes made before the panic are retained too.
     ///
     /// # Examples
     /// ```
@@ -242,11 +243,28 @@ impl CowBytes<'_> {
     /// ```
     #[inline]
     pub fn with_mut<R>(&mut self, f: impl FnOnce(&mut [u8]) -> R) -> R {
-        // `into_vec` yields an unshared buffer, so the bytes are safe to mutate.
-        let mut bytes = core::mem::replace(self, Self::Borrowed(&[])).into_vec();
-        let result = f(&mut bytes);
-        *self = Self::Shared(Bytes::from(bytes));
-        result
+        // Put the buffer back even if `f` unwinds.
+        struct Restore<'a, 'b> {
+            target: &'a mut CowBytes<'b>,
+            bytes: BytesMut,
+        }
+
+        impl Drop for Restore<'_, '_> {
+            fn drop(&mut self) {
+                *self.target = CowBytes::Shared(core::mem::take(&mut self.bytes).freeze());
+            }
+        }
+
+        // A uniquely held slice can become mutable without moving it to the front of a Vec.
+        let bytes = match core::mem::take(self) {
+            Self::Borrowed(bytes) => BytesMut::from(bytes),
+            Self::Shared(bytes) => BytesMut::from(bytes),
+        };
+        let mut guard = Restore {
+            target: self,
+            bytes,
+        };
+        f(&mut guard.bytes)
     }
 
     /// Converts into [`Bytes`], copying only if the bytes are borrowed.

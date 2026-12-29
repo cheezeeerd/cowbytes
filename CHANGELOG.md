@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased](https://github.com/LDeakin/cowbytes/compare/v0.1.2...HEAD)
 
+### Fixed
+- Keep the edited bytes when `with_mut` unwinds and avoid moving unshared slices to the start of the buffer
+
 ## [0.1.2](https://github.com/LDeakin/cowbytes/compare/v0.1.2) - 2026-09-10
 
 ### Changed
